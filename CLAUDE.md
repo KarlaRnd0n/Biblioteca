@@ -14,39 +14,37 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A library catalog ("Biblioteca Inadaptados") built for a Python OOP course. Code, identifiers, comments and API messages are all in Spanish. Keep new code in Spanish to match.
+A library catalog ("Biblioteca Inadaptados") built for a Python OOP course. Code, identifiers, comments and API messages are all in Spanish.
+
+Layout: `backend/` holds all Python code (`app/` package, `alembic/`, `semilla.py`, `tests/`, `requirements.txt`); `docs/` is for documentation. The virtualenv is `venv/` at the repo root (not tracked).
 
 ## Environment & commands
 
-Dependencies live in `venv/` (Python 3.14). There is no requirements.txt. The installed packages are sqlalchemy, psycopg2-binary, alembic, fastapi, uvicorn, pydantic and bcrypt.
+**Run every command from `backend/`.** `pytest.ini` (`pythonpath = .`) and `alembic.ini` (`prepend_sys_path = .`) rely on that so `import app...` resolves.
 
 ```powershell
-.\venv\Scripts\Activate.ps1              # PowerShell
-python crear_tablas.py                   # DEV ONLY: creates DB if missing, DROPS and recreates all tables
-python main.py                           # seed/demo script (inserts authors, publishers, books)
-uvicorn api:app --reload                 # run the API; docs at http://127.0.0.1:8000/docs
-alembic upgrade head                     # apply migrations
-alembic revision --autogenerate -m "..." # new migration from modelos.py changes
+..\venv\Scripts\Activate.ps1                 # from backend/
+pip install -r requirements.txt              # exact pinned versions
+copy .env.example .env                       # then fill URL_BASE_DE_DATOS, CLAVE_SECRETA, CONTRASENA_BIBLIOTECARIA
+alembic upgrade head                         # create/upgrade schema
+python semilla.py                            # seed books + Ximena; safe to run twice
+uvicorn app.api:app --reload                 # API; docs at http://127.0.0.1:8000/docs
+alembic revision --autogenerate -m "..."     # new migration after changing app/modelos.py
+alembic check                                # verify models and migrations agree
+pytest                                       # full suite
+pytest tests/test_api.py::test_login_con_contrasena_incorrecta_responde_401   # single test
 ```
 
-There are no tests and no linter configured.
-
-Known gaps:
-- `seguridad.py` imports `jose` (python-jose), which is not installed in venv, so `api.py` won't import until you run `pip install python-jose`.
-- `CLAVE_SECRETA` in `seguridad.py` is a hardcoded placeholder ("cambia-esta-clave-…"), fine for class use but not a real secret.
-- Requires a local PostgreSQL. The URL is hardcoded in `basedatos.py` (`URL_BASE_DE_DATOS`).
+Requires a local PostgreSQL. To reset the dev DB: `alembic downgrade base` then `alembic upgrade head`.
 
 ## Architecture
 
-Flat module layout. Everything is imported by plain module name, so run commands from the repo root.
-
-- `basedatos.py`: the single source of DB config. It holds `URL_BASE_DE_DATOS`, the `motor` engine, the `Sesion` sessionmaker, the declarative `Base`, `crear_base_si_no_existe()` (connects to the `postgres` DB in AUTOCOMMIT to CREATE DATABASE) and `obtener_sesion()` (a FastAPI dependency generator).
-- `modelos.py`: the ORM models (`Autor`, `Editorial`, `Libro`, `Usuario`, `Prestamo`, `Bibliotecario`). `Prestamo` is the association table between `Usuario` and `Libro`; the `Libro.usuarios` and `Usuario.libros` relationships go through `secondary="prestamos"` and are `viewonly`. Importing `modelos` is what registers tables on `Base.metadata`, which is why `crear_tablas.py` and `alembic/env.py` import it for side effects.
-- `catalogo.py`: the `Catalogo` service class wrapping a session (add/list/search/count books). It raises `LibroNoEncontradoError` (from `excepciones.py`), and `api.py` translates that to HTTP 404.
-- `esquemas.py`: Pydantic models for the API (`LibroLeer` uses `from_attributes`; `LibrosActualizar` inherits `LibroCrear`'s validation).
-- `api.py`: FastAPI app with CRUD for `/libros` and `POST /login` (OAuth2 password form → JWT). Before writing a book it checks that the author and publisher FKs exist (400 if not), and it refuses to delete books that have loans (409). `bibliotecario_actual` is imported but not yet applied to any route.
-- `seguridad.py`: bcrypt hashing plus JWT creation and verification. `bibliotecario_actual` is the auth dependency.
-- `alembic/env.py`: overrides `sqlalchemy.url` with `URL_BASE_DE_DATOS` and uses `Base.metadata` for autogenerate. Migrations form a linear chain in `alembic/versions/`.
-- `huella.py`: a standalone bcrypt demo script.
-
-When adding a model or column, change `modelos.py` and then generate an Alembic migration. `crear_tablas.py` wipes data, so use it only for a fresh dev database.
+- `app/basedatos.py`: loads `backend/.env` and is the single source of DB config: `URL_BASE_DE_DATOS`, the `motor` engine, the `Sesion` sessionmaker, the declarative `Base`, `crear_base_si_no_existe()` and `obtener_sesion()` (FastAPI dependency). Other modules read `os.environ` (e.g. `CLAVE_SECRETA` in `seguridad.py`) and rely on `basedatos` having been imported first, which it always is through their imports.
+- `app/modelos.py`: ORM models. `Prestamo` is the association between `Usuario` and `Libro`; `Libro.usuarios`/`Usuario.libros` go through `secondary="prestamos"` and are `viewonly`. Importing `app.modelos` registers the tables on `Base.metadata`, which is why `alembic/env.py` imports it for side effects.
+- `app/catalogo.py`: `Catalogo` service wrapping a session; raises `LibroNoEncontradoError` (`app/excepciones.py`), which `app/api.py` turns into 404.
+- `app/esquemas.py`: Pydantic models. `LibroLeer` (`from_attributes`) is the response model for reads and writes; `LibrosActualizar` inherits `LibroCrear`'s validation (`nombre` max 200, matching `String(200)`).
+- `app/api.py`: `/libros` CRUD and `POST /login` (OAuth2 password form → JWT). Reads are open; POST/PUT/DELETE require `Depends(bibliotecario_actual)`. `GET /libros` filters by `autor_id` before `skip`/`limit` (default 10, max 100). Writes check FK existence (400); deleting a book with loans gives 409.
+- `app/seguridad.py`: bcrypt hashing, JWT create/verify, `bibliotecario_actual` auth dependency.
+- `semilla.py`: `sembrar(sesion)` seeds books only if none exist and Ximena only if her email is missing (password from `CONTRASENA_BIBLIOTECARIA`). Reused by the tests.
+- `alembic/env.py`: uses `config.attributes["url_base_de_datos"]` if given, else `URL_BASE_DE_DATOS`. Migrations are a linear chain in `alembic/versions/`.
+- `tests/conftest.py`: per test session, drops and recreates a separate `biblioteca_pruebas` DB, migrates it with Alembic (passing its URL via `config.attributes`), seeds it with `sembrar`, and overrides `obtener_sesion` on the app. Tests never touch the dev DB.

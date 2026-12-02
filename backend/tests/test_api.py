@@ -1,5 +1,5 @@
-from main import CORREO_XIMENA
-from seguridad import hashear, verificar_contrasena
+from semilla import CORREO_XIMENA
+from app.seguridad import hashear, verificar_contrasena
 
 
 def datos_de_libro_valido(cliente, nombre):

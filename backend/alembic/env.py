@@ -5,8 +5,8 @@ from sqlalchemy import pool
 
 from alembic import context
 
-from basedatos import Base, URL_BASE_DE_DATOS
-import modelos
+from app.basedatos import Base, URL_BASE_DE_DATOS
+import app.modelos  # importarlo registra los modelos en Base.metadata
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config

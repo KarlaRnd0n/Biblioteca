@@ -9,9 +9,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
-from api import app
-from basedatos import URL_BASE_DE_DATOS, obtener_sesion
-from main import CORREO_XIMENA, sembrar
+from app.api import app
+from app.basedatos import URL_BASE_DE_DATOS, obtener_sesion
+from semilla import CORREO_XIMENA, sembrar
 
 CARPETA_PROYECTO = Path(__file__).resolve().parent.parent
 URL_PRUEBAS = make_url(URL_BASE_DE_DATOS).set(database="biblioteca_pruebas")

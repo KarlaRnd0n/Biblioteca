@@ -1,9 +1,9 @@
 import os
 
-from basedatos import Sesion
-from catalogo import Catalogo
-from modelos import Autor, Bibliotecario, Editorial, Libro
-from seguridad import hashear
+from app.basedatos import Sesion
+from app.catalogo import Catalogo
+from app.modelos import Autor, Bibliotecario, Editorial, Libro
+from app.seguridad import hashear
 
 CORREO_XIMENA = "ximena@inadaptados.mx"
 

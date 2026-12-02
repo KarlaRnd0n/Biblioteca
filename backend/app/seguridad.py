@@ -8,8 +8,8 @@ from fastapi.security import OAuth2PasswordBearer
 from jose import JWTError, jwt
 from sqlalchemy.orm import Session
 
-from modelos import Bibliotecario
-from basedatos import obtener_sesion
+from app.modelos import Bibliotecario
+from app.basedatos import obtener_sesion
 
 CLAVE_SECRETA = os.environ["CLAVE_SECRETA"]  # basedatos ya cargó el .env
 ALGORITMO = "HS256"
