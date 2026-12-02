@@ -1,32 +1,56 @@
+import os
+
 from basedatos import Sesion
 from catalogo import Catalogo
-from modelos import Autor, Editorial
-from excepciones import LibroNoEncontradoError
+from modelos import Autor, Bibliotecario, Editorial, Libro
+from seguridad import hashear
 
-sesion = Sesion()
-
-rulfo = Autor(nombre="Juan Rulfo")
-garro = Autor(nombre="Elena Garro")
-fce = Editorial(nombre="Fondo de Cultura Económica")
-mortiz = Editorial(nombre="Joaquín Mortiz")
-sesion.add_all([rulfo, garro, fce, mortiz])
-sesion.commit()
-
-catalogo = Catalogo(sesion)
-catalogo.agregar_libro("Pedro Páramo", rulfo.id, fce.id)
-catalogo.agregar_libro("El llano en llamas", rulfo.id, fce.id)
-catalogo.agregar_libro("Los recuerdos del porvenir", garro.id, mortiz.id)
-catalogo.listar_libros()
-print("Libros en el catálogo:", catalogo.total_libros())
-
-try:
-    catalogo.buscar(9999)
-except LibroNoEncontradoError as error:
-    print("Aviso:", error)
-
-print(f"{rulfo.nombre}: {len(rulfo.libros)} libros")
-for libro in rulfo.libros:
-       print("  -", libro.nombre, "| editorial:", libro.editorial.nombre)
+CORREO_XIMENA = "ximena@inadaptados.mx"
 
 
-sesion.close()
+def sembrar_libros(sesion):
+    if sesion.query(Libro).count() > 0:
+        print("Ya hay libros: no se vuelven a sembrar.")
+        return
+
+    rulfo = Autor(nombre="Juan Rulfo")
+    garro = Autor(nombre="Elena Garro")
+    fce = Editorial(nombre="Fondo de Cultura Económica")
+    mortiz = Editorial(nombre="Joaquín Mortiz")
+    sesion.add_all([rulfo, garro, fce, mortiz])
+    sesion.commit()
+
+    catalogo = Catalogo(sesion)
+    catalogo.agregar_libro("Pedro Páramo", rulfo.id, fce.id)
+    catalogo.agregar_libro("El llano en llamas", rulfo.id, fce.id)
+    catalogo.agregar_libro("Los recuerdos del porvenir", garro.id, mortiz.id)
+    print("Libros sembrados:", catalogo.total_libros())
+
+
+def sembrar_bibliotecaria(sesion):
+    if sesion.query(Bibliotecario).filter_by(correo=CORREO_XIMENA).first() is not None:
+        print("Ximena ya existe: no se vuelve a sembrar.")
+        return
+
+    contrasena = os.environ["CONTRASENA_BIBLIOTECARIA"]
+    ximena = Bibliotecario(
+        nombre="Ximena Ruvalcaba",
+        turno="matutino",
+        correo=CORREO_XIMENA,
+        contrasena_hash=hashear(contrasena),
+    )
+    sesion.add(ximena)
+    sesion.commit()
+    print("Bibliotecaria sembrada:", ximena.correo)
+
+
+def sembrar(sesion):
+    sembrar_libros(sesion)
+    sembrar_bibliotecaria(sesion)
+
+
+if __name__ == "__main__":
+    with Sesion() as sesion:
+        sembrar(sesion)
+        for libro in Catalogo(sesion).listar_libros():
+            print("  -", libro["nombre"], "|", libro["autor"]["nombre"], "|", libro["editorial"]["nombre"])

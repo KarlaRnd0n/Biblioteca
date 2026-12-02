@@ -1,4 +1,4 @@
-from fastapi import Depends, FastAPI, HTTPException, Header
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
@@ -7,21 +7,10 @@ from catalogo import Catalogo
 from esquemas import LibroLeer, LibroCrear, LibrosActualizar, Token
 from excepciones import LibroNoEncontradoError
 from modelos import Autor, Editorial, Libro, Bibliotecario
-from seguridad import bibliotecario_actual,crear_token, verificar_contrasena
+from seguridad import bibliotecario_actual, crear_token, verificar_contrasena
 
 
-# LLAVE_DE_LA_BIBLIOTECA="la-llave-para-entrar-a-la-api"
-
-# def revisar_llave(x_api_key: str | None = Header(default=None)):
-#     if x_api_key is None:
-#         raise HTTPException(status_code=401,detail="Falta tu API KEY")
-#     if x_api_key != LLAVE_DE_LA_BIBLIOTECA:
-#         raise HTTPException(status_code=401,detail="Esa llave es incorrecta")
-#     return x_api_key
-
-
-app = FastAPI(title="Biblioteca Inadaptados", version="0.1.1", #dependencies=[Depends(revisar_llave)]
-              )
+app = FastAPI(title="Biblioteca Inadaptados", version="0.1.1")
 
 def buscar_libro(libro_id: int, sesion: Session) -> Libro:
     try:
@@ -50,23 +39,37 @@ def login(
     return Token(access_token=crear_token(bibliotecario.correo))
 
 @app.get("/libros", response_model=list[LibroLeer])
-def listar_libros(autor_id:int | None = None, sesion: Session = Depends(obtener_sesion)):
+def listar_libros(
+    autor_id: int | None = None,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=10, ge=1, le=100),
+    sesion: Session = Depends(obtener_sesion),
+):
     consulta = sesion.query(Libro).order_by(Libro.id)
     if autor_id is not None:
         consulta = consulta.filter_by(autor_id=autor_id)
-    return consulta.all()
+    return consulta.offset(skip).limit(limit).all()
 
 @app.get("/libros/{libro_id}", response_model=LibroLeer)
 def ver_libro(libro_id: int, sesion: Session = Depends(obtener_sesion)):
     return buscar_libro(libro_id, sesion)
 
-@app.post("/libros", response_model=LibroCrear, status_code=201)
-def crear_libro(datos:LibroCrear, sesion: Session= Depends(obtener_sesion)):
+@app.post("/libros", response_model=LibroLeer, status_code=201)
+def crear_libro(
+    datos: LibroCrear,
+    sesion: Session = Depends(obtener_sesion),
+    bibliotecario: Bibliotecario = Depends(bibliotecario_actual),
+):
     revisar_referencias(datos, sesion)
     return Catalogo(sesion).agregar_libro(**datos.model_dump())
 
-@app.put("/libros/{libro_id}", response_model=LibrosActualizar)
-def actualizar_libro(libro_id: int, datos: LibrosActualizar, sesion: Session = Depends(obtener_sesion)):
+@app.put("/libros/{libro_id}", response_model=LibroLeer)
+def actualizar_libro(
+    libro_id: int,
+    datos: LibrosActualizar,
+    sesion: Session = Depends(obtener_sesion),
+    bibliotecario: Bibliotecario = Depends(bibliotecario_actual),
+):
     libro = buscar_libro(libro_id, sesion)
     revisar_referencias(datos, sesion)
     for campo, valor in datos.model_dump().items():
@@ -75,7 +78,11 @@ def actualizar_libro(libro_id: int, datos: LibrosActualizar, sesion: Session = D
     return libro
 
 @app.delete("/libros/{libro_id}", status_code=204)
-def borrar_libro(libro_id: int, sesion: Session = Depends(obtener_sesion)):
+def borrar_libro(
+    libro_id: int,
+    sesion: Session = Depends(obtener_sesion),
+    bibliotecario: Bibliotecario = Depends(bibliotecario_actual),
+):
     libro = buscar_libro(libro_id, sesion)
     if libro.prestamos:
         raise HTTPException(status_code=409,detail=f"El libro {libro_id} tiene un {len(libro.prestamos)} prestamos")

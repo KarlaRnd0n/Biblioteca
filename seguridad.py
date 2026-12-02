@@ -1,3 +1,5 @@
+import os
+
 import bcrypt
 
 from datetime import datetime, timezone, timedelta
@@ -9,7 +11,7 @@ from sqlalchemy.orm import Session
 from modelos import Bibliotecario
 from basedatos import obtener_sesion
 
-CLAVE_SECRETA = "cambia-esta-clave-antes-de-usarla-en-serio"
+CLAVE_SECRETA = os.environ["CLAVE_SECRETA"]  # basedatos ya cargó el .env
 ALGORITMO = "HS256"
 MINUTOS_VIGENCIA = 30
 

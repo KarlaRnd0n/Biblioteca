@@ -10,7 +10,10 @@ import modelos
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-config.set_main_option("sqlalchemy.url", URL_BASE_DE_DATOS)
+# Las pruebas pasan su propia URL en config.attributes; si no, se usa la de basedatos.py
+config.set_main_option(
+    "sqlalchemy.url", config.attributes.get("url_base_de_datos", URL_BASE_DE_DATOS)
+)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
