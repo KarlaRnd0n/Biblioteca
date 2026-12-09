@@ -16,13 +16,12 @@ const estado = {
   libros_panel: [],
   editando_id: null,
   libro_a_borrar: null,
-  pendiente_editar: null,
   vista: null,
 };
 
 let turno_catalogo = 0;
 let turno_panel = 0;
-let temporizador_aviso = null;
+let turno_detalle = 0;
 
 const $ = (id) => document.getElementById(id);
 
@@ -79,10 +78,15 @@ function limpiar_msg(msg) {
   return String(msg || '').replace(/^Value error, /, '');
 }
 
-// Traduce el 422 de POST/PUT /libros a un mensaje por campo.
+// Traduce el 422 de POST/PUT /libros a un mensaje junto a cada campo.
 const CAMPO_DEL_FORMULARIO = { nombre: 'nombre', autor_id: 'autor', editorial_id: 'editorial' };
+const FALTA_CAMPO = {
+  nombre: 'Escribe el nombre del libro.',
+  autor: 'Elige un autor de la lista.',
+  editorial: 'Elige una editorial de la lista.',
+};
 
-function traducir_422(detalle) {
+function traducir_422(detalle, nombre_enviado) {
   const por_campo = {};
   const sueltos = [];
   (Array.isArray(detalle) ? detalle : []).forEach((d) => {
@@ -90,17 +94,11 @@ function traducir_422(detalle) {
     const msg = d.msg || '';
     if (!campo) { sueltos.push(limpiar_msg(msg)); return; }
     if (por_campo[campo]) return;
-    if (d.type === 'missing') {
-      por_campo[campo] = { nombre: 'Escribe el nombre del libro.', autor: 'Elige un autor de la lista.', editorial: 'Elige una editorial de la lista.' }[campo];
-    } else if (msg.includes('at least 1 character')) {
-      por_campo[campo] = 'Escribe el nombre del libro.';
-    } else if (msg.includes('at most 200')) {
-      por_campo[campo] = 'El nombre no puede pasar de 200 caracteres.';
-    } else if (msg.includes('greater than or equal to 1')) {
-      por_campo[campo] = 'Elige un autor de la lista.';
-    } else {
-      por_campo[campo] = limpiar_msg(msg); // p. ej. «El nombre no puede ser solo espacios»
-    }
+    if (d.type === 'missing') por_campo[campo] = FALTA_CAMPO[campo];
+    else if (msg.includes('at least 1 character')) por_campo[campo] = FALTA_CAMPO.nombre;
+    else if (msg.includes('at most 200')) por_campo[campo] = 'El nombre es muy largo: máximo 200 caracteres (lleva ' + nombre_enviado.length + ').';
+    else if (msg.includes('greater than or equal to 1')) por_campo[campo] = FALTA_CAMPO.autor;
+    else por_campo[campo] = limpiar_msg(msg); // p. ej. «El nombre no puede ser solo espacios»
   });
   return { por_campo, sueltos };
 }
@@ -111,22 +109,24 @@ function mostrar(elemento, visible) {
   elemento.hidden = !visible;
 }
 
-function poner_error(elemento, texto) {
+function poner_texto(elemento, texto) {
   elemento.textContent = texto || '';
   mostrar(elemento, !!texto);
 }
 
 function poner_error_campo(entrada, aviso, texto) {
-  poner_error(aviso, texto);
+  poner_texto(aviso, texto);
   if (texto) entrada.setAttribute('aria-invalid', 'true');
   else entrada.removeAttribute('aria-invalid');
 }
 
-function avisar(texto) {
-  clearTimeout(temporizador_aviso);
-  $('toast-texto').textContent = texto;
-  mostrar($('toast'), true);
-  temporizador_aviso = setTimeout(() => mostrar($('toast'), false), 3200);
+function poner_alerta(caja, texto_el, texto) {
+  texto_el.textContent = texto || '';
+  mostrar(caja, !!texto);
+}
+
+function rellenar(id) {
+  return String(id).padStart(3, '0');
 }
 
 function nombre_autor(id) {
@@ -142,25 +142,8 @@ function nombre_editorial(id) {
 function llenar_select(select, lista, primera) {
   const valor = select.value;
   select.replaceChildren(new Option(primera, ''));
-  lista.forEach((elemento) => select.add(new Option(elemento.nombre, String(elemento.id))));
+  lista.forEach((e) => select.add(new Option(e.nombre, String(e.id))));
   select.value = lista.some((e) => String(e.id) === valor) ? valor : '';
-}
-
-function crear_svg_flecha() {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('width', '20');
-  svg.setAttribute('height', '20');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', '#3b3226');
-  svg.setAttribute('stroke-width', '2');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  const trazo = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  trazo.setAttribute('d', 'm9 6 6 6-6 6');
-  svg.appendChild(trazo);
-  return svg;
 }
 
 function elemento(etiqueta, clase, texto) {
@@ -168,6 +151,23 @@ function elemento(etiqueta, clase, texto) {
   if (clase) nodo.className = clase;
   if (texto !== undefined) nodo.textContent = texto;
   return nodo;
+}
+
+function icono(d, tam = 14) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('width', tam);
+  svg.setAttribute('height', tam);
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const trazo = document.createElementNS(ns, 'path');
+  trazo.setAttribute('d', d);
+  trazo.setAttribute('stroke', 'currentColor');
+  trazo.setAttribute('stroke-width', '1.8');
+  trazo.setAttribute('fill', 'none');
+  trazo.setAttribute('stroke-linejoin', 'round');
+  svg.appendChild(trazo);
+  return svg;
 }
 
 // ---------- Sesión ----------
@@ -181,9 +181,8 @@ function actualizar_navegacion() {
   mostrar($('nav-panel'), con_sesion);
   mostrar($('nav-salir'), con_sesion);
   mostrar($('nav-login'), !con_sesion);
-  document.querySelectorAll('.solo-sesion').forEach((nodo) => mostrar(nodo, con_sesion));
-  const activo = { catalogo: 'nav-catalogo', detalle: 'nav-catalogo', panel: 'nav-panel', login: 'nav-login' }[estado.vista];
-  ['nav-catalogo', 'nav-panel', 'nav-login'].forEach((id) => {
+  const activo = { catalogo: 'nav-catalogo', detalle: 'nav-catalogo', panel: 'nav-panel' }[estado.vista];
+  ['nav-catalogo', 'nav-panel'].forEach((id) => {
     if (id === activo) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   });
@@ -195,17 +194,19 @@ function cerrar_sesion_local() {
 }
 
 // La API respondió 401 en una ruta 🔒: se vuelve a iniciar sesión con el aviso.
+// El formulario del panel no se limpia, así que lo escrito se conserva.
 function sesion_vencida(datos) {
+  const correo = sessionStorage.getItem(CLAVE_CORREO) || '';
   cerrar_sesion_local();
   cerrar_dialogos();
-  cerrar_formulario();
-  $('login-vencida-detalle').textContent = texto_de_error(datos);
-  mostrar($('login-vencida'), true);
+  $('l-correo').value = $('l-correo').value || correo;
+  $('login-aviso-detalle').textContent = texto_de_error(datos);
+  mostrar($('login-aviso'), true);
   if (location.hash === '#/login') mostrar_vista();
   else location.hash = '#/login';
 }
 
-// ---------- Autores y editoriales ----------
+// ---------- Autores, editoriales y versión ----------
 
 async function cargar_listas() {
   const [autores, editoriales] = await Promise.all([pedir('GET', '/autores'), pedir('GET', '/editoriales')]);
@@ -217,74 +218,97 @@ async function cargar_listas() {
 
   llenar_select($('f-autor'), estado.autores, 'Todos los autores');
   $('f-autor').value = estado.autor_filtro;
-  llenar_select($('f-aut'), estado.autores, 'Elige un autor');
-  llenar_select($('f-edi'), estado.editoriales, 'Elige una editorial');
-  poner_error($('e-autores'), errores.join(' · '));
+  llenar_select($('b-autor'), estado.autores, 'Elige un autor');
+  llenar_select($('b-editorial'), estado.editoriales, 'Elige una editorial');
+  poner_texto($('e-listas'), errores.join(' · '));
+}
+
+async function cargar_version() {
+  const respuesta = await pedir('GET', '/openapi.json');
+  if (respuesta.ok && respuesta.datos && respuesta.datos.info) {
+    $('pie-version').textContent = 'API v' + respuesta.datos.info.version;
+  }
 }
 
 // ---------- Catálogo ----------
 
 async function cargar_catalogo() {
   const turno = ++turno_catalogo;
-  ['cat-error', 'cat-vacio', 'cat-filtro-vacio', 'cat-fin', 'cat-lista'].forEach((id) => mostrar($(id), false));
+  ['cat-error', 'cat-vacio', 'cat-vacio-autor', 'cat-fin', 'cat-lista'].forEach((id) => mostrar($(id), false));
   mostrar($('cat-cargando'), true);
   $('cat-anterior').disabled = true;
   $('cat-siguiente').disabled = true;
-  $('cat-pagina-texto').textContent = 'Página ' + (estado.pagina + 1) + ' · cargando…';
+  const num = estado.pagina + 1;
+  $('cat-rango').textContent = 'Página ' + num + ' · cargando…';
+  $('cat-pag').textContent = 'pág. ' + num;
+  const nombre_filtro = estado.autor_filtro ? nombre_autor(Number(estado.autor_filtro)) : '';
+  $('cat-chip-nombre').textContent = nombre_filtro;
+  mostrar($('cat-chip'), !!estado.autor_filtro);
 
   const parametros = new URLSearchParams({ skip: estado.pagina * POR_PAGINA, limit: POR_PAGINA });
   if (estado.autor_filtro) parametros.set('autor_id', estado.autor_filtro);
   const respuesta = await pedir('GET', '/libros?' + parametros);
-  if (turno !== turno_catalogo) return; // llegó otra petición más nueva
+  if (turno !== turno_catalogo) return; // llegó una petición más nueva
 
   mostrar($('cat-cargando'), false);
   if (!respuesta.ok) {
-    poner_error($('cat-error'), texto_de_error(respuesta.datos));
+    poner_texto($('cat-error'), texto_de_error(respuesta.datos));
+    $('cat-rango').textContent = 'Página ' + num;
     mostrar($('cat-paginacion'), false);
     return;
   }
 
   const libros = respuesta.datos;
-  const vacio_total = libros.length === 0 && estado.pagina === 0 && !estado.autor_filtro;
-  const vacio_filtro = libros.length === 0 && estado.pagina === 0 && !!estado.autor_filtro;
-  const fin = libros.length === 0 && estado.pagina > 0;
+  const n = libros.length;
+  const vacio_total = n === 0 && estado.pagina === 0 && !estado.autor_filtro;
+  const vacio_autor = n === 0 && estado.pagina === 0 && !!estado.autor_filtro;
+  const fin = n === 0 && estado.pagina > 0;
 
   mostrar($('cat-vacio'), vacio_total);
-  mostrar($('cat-filtro-vacio'), vacio_filtro);
-  $('cat-nombre-autor').textContent = nombre_autor(Number(estado.autor_filtro));
+  $('cat-vacio-autor-nombre').textContent = nombre_filtro;
+  mostrar($('cat-vacio-autor'), vacio_autor);
+  $('cat-fin-autor').textContent = estado.autor_filtro ? ' para ' + nombre_filtro : '';
+  $('cat-fin-pagina').textContent = Math.max(1, estado.pagina);
   mostrar($('cat-fin'), fin);
-  mostrar($('cat-paginacion'), !vacio_total && !vacio_filtro);
+  mostrar($('cat-paginacion'), !vacio_total && !vacio_autor);
 
-  const lista = $('cat-lista');
-  lista.replaceChildren(...libros.map((libro) => {
+  $('cat-lista').replaceChildren(...libros.map((libro) => {
     const boton = elemento('button', 'tarjeta-libro');
     boton.type = 'button';
     boton.addEventListener('click', () => { location.hash = '#/libros/' + libro.id; });
-    const textos = elemento('span', 'tarjeta-textos');
-    textos.append(
+    boton.append(
+      elemento('span', 'tarjeta-id', '#' + rellenar(libro.id)),
       elemento('span', 'tarjeta-nombre', libro.nombre),
-      elemento('span', 'tarjeta-meta', nombre_autor(libro.autor_id) + ' · ' + nombre_editorial(libro.editorial_id)),
+      elemento('span', 'tarjeta-autor', nombre_autor(libro.autor_id)),
+      elemento('span', 'tarjeta-editorial', nombre_editorial(libro.editorial_id)),
     );
-    boton.append(textos, elemento('span', 'tarjeta-id', 'ID ' + libro.id), crear_svg_flecha());
     const renglon = elemento('li');
     renglon.appendChild(boton);
     return renglon;
   }));
-  mostrar(lista, libros.length > 0);
+  mostrar($('cat-lista'), n > 0);
 
   const desde = estado.pagina * POR_PAGINA + 1;
-  $('cat-pagina-texto').textContent = 'Página ' + (estado.pagina + 1) + ' · ' +
-    (libros.length ? 'libros ' + desde + '–' + (desde + libros.length - 1) : 'sin libros');
+  $('cat-rango').textContent = 'Página ' + num + ' · ' + (n ? 'libros ' + desde + '–' + (desde + n - 1) : 'sin libros');
   $('cat-anterior').disabled = estado.pagina === 0;
-  $('cat-siguiente').disabled = libros.length < POR_PAGINA;
+  $('cat-siguiente').disabled = n < POR_PAGINA;
+}
+
+function cambiar_filtro(valor) {
+  estado.autor_filtro = valor;
+  $('f-autor').value = valor;
+  estado.pagina = 0;
+  cargar_catalogo();
 }
 
 // ---------- Detalle ----------
 
 async function cargar_detalle(libro_id) {
-  ['det-ficha', 'det-404', 'det-error'].forEach((id) => mostrar($(id), false));
+  const turno = ++turno_detalle;
+  ['det-ok', 'det-404', 'det-error'].forEach((id) => mostrar($(id), false));
   mostrar($('det-cargando'), true);
   const respuesta = await pedir('GET', '/libros/' + encodeURIComponent(libro_id));
+  if (turno !== turno_detalle) return;
   mostrar($('det-cargando'), false);
 
   if (respuesta.status === 404) {
@@ -294,28 +318,47 @@ async function cargar_detalle(libro_id) {
     return;
   }
   if (!respuesta.ok) {
-    poner_error($('det-error'), texto_de_error(respuesta.datos));
+    poner_texto($('det-error'), texto_de_error(respuesta.datos));
     return;
   }
+
   const libro = respuesta.datos;
-  $('det-id').textContent = libro.id;
-  $('t-libro').textContent = libro.nombre;
-  $('det-autor').textContent = nombre_autor(libro.autor_id);
+  const autor = nombre_autor(libro.autor_id);
+  $('det-id-txt').textContent = rellenar(libro.id);
+  $('det-nombre').textContent = libro.nombre;
+  $('det-autor').textContent = autor;
   $('det-editorial').textContent = nombre_editorial(libro.editorial_id);
-  $('det-editar').onclick = () => {
-    estado.pendiente_editar = libro; // se abre cuando el panel ya esté a la vista
-    location.hash = '#/panel';
-  };
-  $('det-baja').onclick = () => abrir_confirmacion(libro);
-  mostrar($('det-ficha'), true);
+  $('det-id').textContent = libro.id;
+  $('det-otros-autor').textContent = autor;
+  ['det-otros', 'det-sin-otros', 'det-otros-error'].forEach((id) => mostrar($(id), false));
+  mostrar($('det-ok'), true);
+
+  // «Más de este autor»: GET /libros?autor_id=… (pide uno más porque el propio libro sale en la lista)
+  const otros = await pedir('GET', '/libros?' + new URLSearchParams({ autor_id: libro.autor_id, limit: POR_PAGINA + 1 }));
+  if (turno !== turno_detalle) return;
+  if (!otros.ok) {
+    poner_texto($('det-otros-error'), texto_de_error(otros.datos));
+    return;
+  }
+  const lista = otros.datos.filter((x) => x.id !== libro.id).slice(0, POR_PAGINA);
+  $('det-otros').replaceChildren(...lista.map((x) => {
+    const boton = elemento('button', '', x.nombre);
+    boton.type = 'button';
+    boton.addEventListener('click', () => { location.hash = '#/libros/' + x.id; });
+    const renglon = elemento('li');
+    renglon.appendChild(boton);
+    return renglon;
+  }));
+  mostrar($('det-otros'), lista.length > 0);
+  mostrar($('det-sin-otros'), lista.length === 0);
 }
 
 // ---------- Iniciar sesión ----------
 
 function limpiar_login() {
-  poner_error($('login-error'), '');
-  poner_error_campo($('l-correo'), $('e-correo'), '');
-  poner_error_campo($('l-pass'), $('e-pass'), '');
+  poner_alerta($('login-error'), $('login-error-texto'), '');
+  poner_error_campo($('l-correo'), $('l-correo-err'), '');
+  poner_error_campo($('l-pass'), $('l-pass-err'), '');
 }
 
 async function iniciar_sesion(evento) {
@@ -325,9 +368,8 @@ async function iniciar_sesion(evento) {
   const contrasena = $('l-pass').value;
 
   let falta = false;
-  if (!correo) { poner_error_campo($('l-correo'), $('e-correo'), 'Escribe tu correo.'); falta = true; }
-  else if (correo.indexOf('@') < 1) { poner_error_campo($('l-correo'), $('e-correo'), 'Revisa el correo: le falta la @.'); falta = true; }
-  if (!contrasena) { poner_error_campo($('l-pass'), $('e-pass'), 'Escribe tu contraseña.'); falta = true; }
+  if (!correo) { poner_error_campo($('l-correo'), $('l-correo-err'), 'Escribe tu correo.'); falta = true; }
+  if (!contrasena) { poner_error_campo($('l-pass'), $('l-pass-err'), 'Escribe tu contraseña.'); falta = true; }
   if (falta) return;
 
   $('login-entrar').disabled = true;
@@ -335,13 +377,14 @@ async function iniciar_sesion(evento) {
   $('login-entrar').disabled = false;
 
   if (!respuesta.ok) {
-    poner_error($('login-error'), texto_de_error(respuesta.datos));
+    $('l-pass').value = '';
+    poner_alerta($('login-error'), $('login-error-texto'), texto_de_error(respuesta.datos));
     return;
   }
   sessionStorage.setItem(CLAVE_TOKEN, respuesta.datos.access_token);
   sessionStorage.setItem(CLAVE_CORREO, correo);
   $('l-pass').value = '';
-  mostrar($('login-vencida'), false);
+  mostrar($('login-aviso'), false);
   location.hash = '#/panel';
 }
 
@@ -349,24 +392,29 @@ async function iniciar_sesion(evento) {
 
 async function cargar_panel() {
   const turno = ++turno_panel;
-  poner_error($('panel-error'), '');
+  poner_texto($('panel-error'), '');
   $('panel-anterior').disabled = true;
   $('panel-siguiente').disabled = true;
+  $('panel-pag').textContent = 'pág. ' + (estado.pagina_panel + 1);
   const parametros = new URLSearchParams({ skip: estado.pagina_panel * POR_PAGINA, limit: POR_PAGINA });
   const respuesta = await pedir('GET', '/libros?' + parametros);
   if (turno !== turno_panel) return;
 
   if (!respuesta.ok) {
-    $('panel-filas').replaceChildren();
+    estado.libros_panel = [];
+    mostrar($('panel-tabla'), false);
     mostrar($('panel-vacio'), false);
-    poner_error($('panel-error'), texto_de_error(respuesta.datos));
+    $('panel-rango').textContent = '';
+    poner_texto($('panel-error'), texto_de_error(respuesta.datos));
     return;
   }
   estado.libros_panel = respuesta.datos;
   pintar_tabla();
-  $('panel-pagina-texto').textContent = 'Página ' + (estado.pagina_panel + 1);
+  const n = estado.libros_panel.length;
+  const desde = estado.pagina_panel * POR_PAGINA + 1;
+  $('panel-rango').textContent = n ? 'libros ' + desde + '–' + (desde + n - 1) : 'sin libros';
   $('panel-anterior').disabled = estado.pagina_panel === 0;
-  $('panel-siguiente').disabled = estado.libros_panel.length < POR_PAGINA;
+  $('panel-siguiente').disabled = n < POR_PAGINA;
 }
 
 function pintar_tabla() {
@@ -374,68 +422,79 @@ function pintar_tabla() {
     const fila = elemento('tr');
     if (libro.id === estado.editando_id) fila.className = 'seleccionada';
     fila.append(
-      elemento('td', '', String(libro.id)),
+      elemento('td', '', rellenar(libro.id)),
       elemento('td', '', libro.nombre),
       elemento('td', '', nombre_autor(libro.autor_id)),
       elemento('td', '', nombre_editorial(libro.editorial_id)),
     );
-    const acciones = elemento('td');
-    const editar = elemento('button', 'boton boton-secundario boton-chico', 'Editar');
+    const editar = elemento('button', 'accion');
     editar.type = 'button';
     editar.setAttribute('aria-label', 'Editar ' + libro.nombre);
+    editar.append(icono('M3 13l1-4 7-7 3 3-7 7z'), 'Editar');
     editar.addEventListener('click', () => abrir_formulario(libro));
-    const baja = elemento('button', 'boton boton-peligro-contorno boton-chico', 'Dar de baja');
+    const baja = elemento('button', 'accion accion-baja');
     baja.type = 'button';
     baja.setAttribute('aria-label', 'Dar de baja ' + libro.nombre);
+    baja.append(icono('M3 4h10M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5'), 'Dar de baja');
     baja.addEventListener('click', () => abrir_confirmacion(libro));
+    const acciones = elemento('div', 'acciones');
     acciones.append(editar, baja);
-    fila.appendChild(acciones);
+    const celda = elemento('td');
+    celda.appendChild(acciones);
+    fila.appendChild(celda);
     return fila;
   });
   $('panel-filas').replaceChildren(...filas);
-  mostrar($('panel-vacio'), filas.length === 0 && estado.pagina_panel === 0);
+  mostrar($('panel-tabla'), filas.length > 0);
+  mostrar($('panel-vacio'), filas.length === 0);
+}
+
+function avisar_ok(texto) {
+  poner_alerta($('panel-ok'), $('panel-ok-texto'), texto);
+}
+
+function actualizar_contador() {
+  const largo = $('b-nombre').value.length;
+  $('b-contador').textContent = largo + '/200';
+  $('b-contador').classList.toggle('excedido', largo > 200);
 }
 
 function limpiar_errores_formulario() {
-  poner_error($('form-error'), '');
-  poner_error_campo($('f-nombre'), $('e-nombre'), '');
-  poner_error_campo($('f-aut'), $('e-aut'), '');
-  poner_error_campo($('f-edi'), $('e-edi'), '');
+  poner_alerta($('form-error'), $('form-error-texto'), '');
+  poner_error_campo($('b-nombre'), $('b-nombre-err'), '');
+  mostrar($('b-nombre-ayuda'), true);
+  poner_error_campo($('b-autor'), $('b-autor-err'), '');
+  poner_error_campo($('b-editorial'), $('b-editorial-err'), '');
 }
 
 function abrir_formulario(libro) {
   estado.editando_id = libro ? libro.id : null;
   limpiar_errores_formulario();
-  $('f-nombre').value = libro ? libro.nombre : '';
-  $('f-aut').value = libro ? String(libro.autor_id) : '';
-  $('f-edi').value = libro ? String(libro.editorial_id) : '';
-  $('f-cuenta').textContent = $('f-nombre').value.length;
+  avisar_ok('');
+  $('b-nombre').value = libro ? libro.nombre : '';
+  $('b-autor').value = libro ? String(libro.autor_id) : '';
+  $('b-editorial').value = libro ? String(libro.editorial_id) : '';
+  actualizar_contador();
+  $('form-etiqueta').textContent = libro ? 'EDITANDO #' + rellenar(libro.id) : 'NUEVO LIBRO';
   $('t-form').textContent = libro ? 'Editar libro' : 'Dar de alta un libro';
   $('form-guardar').textContent = libro ? 'Guardar cambios' : 'Dar de alta';
-  $('form-id').textContent = libro ? 'ID ' + libro.id : '';
-  mostrar($('form-id'), !!libro);
-  const formulario = $('form-libro');
-  mostrar(formulario, true);
+  mostrar($('form-cancelar'), !!libro);
   pintar_tabla();
-  formulario.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  setTimeout(() => $('f-nombre').focus({ preventScroll: true }), 250);
-}
-
-function cerrar_formulario() {
-  estado.editando_id = null;
-  limpiar_errores_formulario();
-  mostrar($('form-libro'), false);
-  pintar_tabla();
+  if (libro || estado.vista === 'panel') {
+    $('form-libro').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    $('b-nombre').focus({ preventScroll: true });
+  }
 }
 
 async function guardar_libro(evento) {
   evento.preventDefault();
   limpiar_errores_formulario();
+  avisar_ok('');
 
   // Los campos vacíos no se mandan: la API responde 422 «Field required» y se muestra junto al campo.
-  const cuerpo = { nombre: $('f-nombre').value };
-  if ($('f-aut').value) cuerpo.autor_id = Number($('f-aut').value);
-  if ($('f-edi').value) cuerpo.editorial_id = Number($('f-edi').value);
+  const cuerpo = { nombre: $('b-nombre').value };
+  if ($('b-autor').value) cuerpo.autor_id = Number($('b-autor').value);
+  if ($('b-editorial').value) cuerpo.editorial_id = Number($('b-editorial').value);
 
   const editando = estado.editando_id;
   $('form-guardar').disabled = true;
@@ -445,53 +504,53 @@ async function guardar_libro(evento) {
   $('form-guardar').disabled = false;
 
   if (respuesta.ok) {
-    cerrar_formulario();
-    avisar(editando === null
-      ? '«' + respuesta.datos.nombre + '» se dio de alta.'
-      : 'Se guardaron los cambios de «' + respuesta.datos.nombre + '».');
+    const libro = respuesta.datos;
+    abrir_formulario(null);
+    avisar_ok(editando === null
+      ? 'Se dio de alta «' + libro.nombre + '» con el id ' + libro.id + '.'
+      : 'Se guardaron los cambios de «' + libro.nombre + '».');
     cargar_panel();
     return;
   }
   if (respuesta.status === 401) { sesion_vencida(respuesta.datos); return; }
 
   if (respuesta.status === 422 && Array.isArray(respuesta.datos.detail)) {
-    const { por_campo, sueltos } = traducir_422(respuesta.datos.detail);
-    poner_error_campo($('f-nombre'), $('e-nombre'), por_campo.nombre);
-    poner_error_campo($('f-aut'), $('e-aut'), por_campo.autor);
-    poner_error_campo($('f-edi'), $('e-edi'), por_campo.editorial);
-    poner_error($('form-error'), ['No se guardó. Corrige los campos marcados.'].concat(sueltos).join(' '));
+    const { por_campo, sueltos } = traducir_422(respuesta.datos.detail, cuerpo.nombre);
+    poner_error_campo($('b-nombre'), $('b-nombre-err'), por_campo.nombre);
+    mostrar($('b-nombre-ayuda'), !por_campo.nombre);
+    poner_error_campo($('b-autor'), $('b-autor-err'), por_campo.autor);
+    poner_error_campo($('b-editorial'), $('b-editorial-err'), por_campo.editorial);
+    if (sueltos.length) poner_alerta($('form-error'), $('form-error-texto'), sueltos.join(' '));
     return;
   }
 
   const detalle = texto_de_error(respuesta.datos);
   if (respuesta.status === 400) {
     // El texto exacto viene del contrato: «No existe un autor…» o «No existe una editorial…».
-    const es_editorial = detalle.startsWith('No existe una editorial');
-    const es_autor = detalle.startsWith('No existe un autor');
-    if (es_autor) poner_error_campo($('f-aut'), $('e-aut'), 'Ese autor ya no existe. Elige otro.');
-    if (es_editorial) poner_error_campo($('f-edi'), $('e-edi'), 'Esa editorial ya no existe. Elige otra.');
-    alerta_formulario(
-      es_editorial ? 'No se guardó: esa editorial ya no existe' : es_autor ? 'No se guardó: ese autor ya no existe' : 'No se guardó',
-      detalle + (es_autor || es_editorial ? '. Actualizamos la lista; elige otra opción y guarda de nuevo.' : ''),
-    );
-    await cargar_listas();
-    return;
+    if (detalle.startsWith('No existe una editorial')) {
+      await cargar_listas();
+      $('b-editorial').value = '';
+      poner_error_campo($('b-editorial'), $('b-editorial-err'), detalle + '. Actualizamos la lista: elige otra.');
+      return;
+    }
+    if (detalle.startsWith('No existe un autor')) {
+      await cargar_listas();
+      $('b-autor').value = '';
+      poner_error_campo($('b-autor'), $('b-autor-err'), detalle + '. Actualizamos la lista: elige otro.');
+      return;
+    }
   }
-  alerta_formulario('No se guardó', detalle);
-}
-
-function alerta_formulario(titulo, texto) {
-  const caja = $('form-error');
-  caja.replaceChildren(elemento('strong', '', titulo), elemento('span', 'detalle-api', texto));
-  mostrar(caja, true);
+  poner_alerta($('form-error'), $('form-error-texto'), detalle);
 }
 
 // ---------- Dar de baja ----------
 
 function abrir_confirmacion(libro) {
   estado.libro_a_borrar = libro;
+  avisar_ok('');
   $('confirm-nombre').textContent = libro.nombre;
-  poner_error($('confirm-error'), '');
+  $('confirm-meta').textContent = '#' + rellenar(libro.id) + ' · ' + nombre_autor(libro.autor_id);
+  poner_texto($('confirm-error'), '');
   $('confirm-si').disabled = false;
   mostrar($('dlg-confirmar'), true);
   $('confirm-cancelar').focus();
@@ -506,17 +565,16 @@ function cerrar_dialogos() {
 async function confirmar_baja() {
   const libro = estado.libro_a_borrar;
   if (!libro) return;
-  poner_error($('confirm-error'), '');
+  poner_texto($('confirm-error'), '');
   $('confirm-si').disabled = true;
   const respuesta = await pedir('DELETE', '/libros/' + libro.id, { con_token: true });
   $('confirm-si').disabled = false;
 
   if (respuesta.ok) {
     cerrar_dialogos();
-    if (estado.editando_id === libro.id) cerrar_formulario();
-    avisar('«' + libro.nombre + '» se dio de baja.');
-    if (estado.vista === 'detalle') location.hash = '#/';
-    else if (estado.vista === 'panel') cargar_panel();
+    if (estado.editando_id === libro.id) abrir_formulario(null);
+    avisar_ok('Se dio de baja «' + libro.nombre + '».');
+    cargar_panel();
     return;
   }
   if (respuesta.status === 401) { sesion_vencida(respuesta.datos); return; }
@@ -528,7 +586,7 @@ async function confirmar_baja() {
     $('conflicto-ok').focus();
     return;
   }
-  poner_error($('confirm-error'), texto_de_error(respuesta.datos));
+  poner_texto($('confirm-error'), texto_de_error(respuesta.datos));
 }
 
 // ---------- Rutas (#/, #/libros/{id}, #/login, #/panel) ----------
@@ -540,9 +598,9 @@ function mostrar_vista() {
   const coincidencia = ruta.match(/^#\/libros\/(.+)$/);
   if (coincidencia) { vista = 'detalle'; libro_id = decodeURIComponent(coincidencia[1]); }
   else if (ruta === '#/login') vista = 'login';
-  else if (ruta === '#/panel') vista = hay_sesion() ? 'panel' : 'login';
+  else if (ruta === '#/panel') vista = 'panel';
 
-  if (ruta === '#/panel' && vista === 'login') { location.replace('#/login'); return; }
+  if (vista === 'panel' && !hay_sesion()) { location.replace('#/login'); return; }
 
   const vista_anterior = estado.vista;
   estado.vista = vista;
@@ -551,24 +609,14 @@ function mostrar_vista() {
   cerrar_dialogos();
   window.scrollTo(0, 0);
 
+  if (vista !== 'login') mostrar($('login-aviso'), false);
   if (vista === 'catalogo') cargar_catalogo();
   if (vista === 'detalle') cargar_detalle(libro_id);
-  if (vista === 'login') {
-    if (vista_anterior !== 'login') limpiar_login();
-    $('l-correo').value = $('l-correo').value || sessionStorage.getItem(CLAVE_CORREO) || '';
-  }
+  if (vista === 'login' && vista_anterior !== 'login') limpiar_login();
   if (vista === 'panel') {
-    $('panel-correo').textContent = sessionStorage.getItem(CLAVE_CORREO) || '';
-    if (vista_anterior !== 'panel' && estado.editando_id === null) mostrar($('form-libro'), false);
+    if (vista_anterior !== 'panel') avisar_ok('');
     cargar_panel();
-    if (estado.pendiente_editar) {
-      abrir_formulario(estado.pendiente_editar);
-      estado.pendiente_editar = null;
-    }
-  } else {
-    estado.pendiente_editar = null;
   }
-  if (vista !== 'login') mostrar($('login-vencida'), false);
 }
 
 // ---------- Arranque ----------
@@ -584,41 +632,35 @@ function conectar_eventos() {
 
   $('nav-salir').addEventListener('click', () => {
     cerrar_sesion_local();
-    cerrar_formulario();
-    avisar('Cerraste sesión.');
+    abrir_formulario(null);
+    avisar_ok('');
     if (location.hash === '#/' || location.hash === '') mostrar_vista();
     else location.hash = '#/';
   });
 
-  $('f-autor').addEventListener('change', (e) => {
-    estado.autor_filtro = e.target.value;
-    estado.pagina = 0;
-    cargar_catalogo();
-  });
-  $('quitar-filtro').addEventListener('click', () => {
-    estado.autor_filtro = '';
-    $('f-autor').value = '';
-    estado.pagina = 0;
-    cargar_catalogo();
-  });
-  $('primera-pagina').addEventListener('click', () => { estado.pagina = 0; cargar_catalogo(); });
-  $('cat-anterior').addEventListener('click', () => { if (estado.pagina > 0) { estado.pagina -= 1; cargar_catalogo(); } });
+  $('f-autor').addEventListener('change', (e) => cambiar_filtro(e.target.value));
+  $('cat-chip').addEventListener('click', () => cambiar_filtro(''));
+  $('cat-ver-todos').addEventListener('click', () => cambiar_filtro(''));
+  const anterior = () => { if (estado.pagina > 0) { estado.pagina -= 1; cargar_catalogo(); } };
+  $('cat-anterior').addEventListener('click', anterior);
+  $('cat-fin-volver').addEventListener('click', anterior);
   $('cat-siguiente').addEventListener('click', () => { estado.pagina += 1; cargar_catalogo(); });
 
   $('form-login').addEventListener('submit', iniciar_sesion);
-  $('l-correo').addEventListener('input', () => poner_error_campo($('l-correo'), $('e-correo'), ''));
-  $('l-pass').addEventListener('input', () => poner_error_campo($('l-pass'), $('e-pass'), ''));
+  $('l-correo').addEventListener('input', () => poner_error_campo($('l-correo'), $('l-correo-err'), ''));
+  $('l-pass').addEventListener('input', () => poner_error_campo($('l-pass'), $('l-pass-err'), ''));
 
   $('panel-nuevo').addEventListener('click', () => abrir_formulario(null));
-  $('form-cerrar').addEventListener('click', cerrar_formulario);
-  $('form-cancelar').addEventListener('click', cerrar_formulario);
+  $('form-cancelar').addEventListener('click', () => abrir_formulario(null));
   $('form-libro').addEventListener('submit', guardar_libro);
-  $('f-nombre').addEventListener('input', () => {
-    $('f-cuenta').textContent = $('f-nombre').value.length;
-    poner_error_campo($('f-nombre'), $('e-nombre'), '');
+  $('panel-ok-cerrar').addEventListener('click', () => avisar_ok(''));
+  $('b-nombre').addEventListener('input', () => {
+    actualizar_contador();
+    poner_error_campo($('b-nombre'), $('b-nombre-err'), '');
+    mostrar($('b-nombre-ayuda'), true);
   });
-  $('f-aut').addEventListener('change', () => poner_error_campo($('f-aut'), $('e-aut'), ''));
-  $('f-edi').addEventListener('change', () => poner_error_campo($('f-edi'), $('e-edi'), ''));
+  $('b-autor').addEventListener('change', () => poner_error_campo($('b-autor'), $('b-autor-err'), ''));
+  $('b-editorial').addEventListener('change', () => poner_error_campo($('b-editorial'), $('b-editorial-err'), ''));
   $('panel-anterior').addEventListener('click', () => { if (estado.pagina_panel > 0) { estado.pagina_panel -= 1; cargar_panel(); } });
   $('panel-siguiente').addEventListener('click', () => { estado.pagina_panel += 1; cargar_panel(); });
 
@@ -634,6 +676,7 @@ function conectar_eventos() {
 
 async function arrancar() {
   conectar_eventos();
+  cargar_version();
   await cargar_listas(); // los nombres de autor y editorial se cruzan con estas listas
   mostrar_vista();
 }
