@@ -1,10 +1,13 @@
+from pathlib import Path
+
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.basedatos import obtener_sesion
 from app.catalogo import Catalogo
-from app.esquemas import LibroLeer, LibroCrear, LibrosActualizar, Token
+from app.esquemas import AutorLeer, EditorialLeer, LibroLeer, LibroCrear, LibrosActualizar, Token
 from app.excepciones import LibroNoEncontradoError
 from app.modelos import Autor, Editorial, Libro, Bibliotecario
 from app.seguridad import bibliotecario_actual, crear_token, verificar_contrasena
@@ -24,9 +27,10 @@ def revisar_referencias(datos: LibroCrear, sesion: Session)-> None:
     if sesion.get(Editorial,datos.editorial_id) is None:
         raise HTTPException(status_code=400, detail=f"No existe una editorial con ese id {datos.editorial_id}")
 
-@app.get("/")
-def raiz():
+@app.get("/salud")
+def salud():
     return {"mensaje":"Biblioteca Inadaptados, en línea"}
+
 @app.post("/login", response_model= Token)
 def login(
     formulario:OAuth2PasswordRequestForm= Depends(),
@@ -37,6 +41,14 @@ def login(
         raise HTTPException(status_code=401,detail="Correo o contraseña incorrectos")
 
     return Token(access_token=crear_token(bibliotecario.correo))
+
+@app.get("/autores", response_model=list[AutorLeer])
+def listar_autores(sesion: Session = Depends(obtener_sesion)):
+    return sesion.query(Autor).order_by(Autor.id).all()
+
+@app.get("/editoriales", response_model=list[EditorialLeer])
+def listar_editoriales(sesion: Session = Depends(obtener_sesion)):
+    return sesion.query(Editorial).order_by(Editorial.id).all()
 
 @app.get("/libros", response_model=list[LibroLeer])
 def listar_libros(
@@ -89,3 +101,9 @@ def borrar_libro(
     
     sesion.delete(libro)
     sesion.commit()
+
+
+# El front (HTML, CSS y JS sin build) se monta al final: las rutas de la API
+# declaradas arriba tienen prioridad y siguen respondiendo JSON.
+CARPETA_WEB = Path(__file__).parent / "web"
+app.mount("/", StaticFiles(directory=CARPETA_WEB, html=True), name="web")

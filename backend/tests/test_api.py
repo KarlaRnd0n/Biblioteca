@@ -1,4 +1,4 @@
-from semilla import CORREO_XIMENA
+from app.config import configuracion
 from app.seguridad import hashear, verificar_contrasena
 
 
@@ -17,9 +17,9 @@ def test_la_contrasena_correcta_verifica_y_la_incorrecta_no():
     assert not verificar_contrasena("otra-contrasena", hash_guardado)
 
 
-def test_login_con_credenciales_correctas_responde_200_con_access_token(cliente, contrasena_de_ximena):
+def test_login_con_credenciales_correctas_responde_200_con_access_token(cliente):
     respuesta = cliente.post(
-        "/login", data={"username": CORREO_XIMENA, "password": contrasena_de_ximena}
+        "/login", data={"username": configuracion.correo_bibliotecaria, "password": configuracion.contrasena_bibliotecaria}
     )
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
@@ -29,7 +29,7 @@ def test_login_con_credenciales_correctas_responde_200_con_access_token(cliente,
 
 def test_login_con_contrasena_incorrecta_responde_401(cliente):
     respuesta = cliente.post(
-        "/login", data={"username": CORREO_XIMENA, "password": "contrasena-equivocada"}
+        "/login", data={"username": configuracion.correo_bibliotecaria, "password": "contrasena-equivocada"}
     )
     assert respuesta.status_code == 401
 
@@ -68,3 +68,29 @@ def test_listar_libros_con_skip_50_trae_lista_vacia_con_200(cliente):
     respuesta = cliente.get("/libros", params={"skip": 50})
     assert respuesta.status_code == 200
     assert respuesta.json() == []
+
+
+def test_salud_responde_200_con_mensaje(cliente):
+    respuesta = cliente.get("/salud")
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {"mensaje": "Biblioteca Inadaptados, en línea"}
+
+
+def test_listar_autores_trae_los_sembrados_ordenados_por_id(cliente):
+    respuesta = cliente.get("/autores")
+    assert respuesta.status_code == 200
+    autores = respuesta.json()
+    nombres = [autor["nombre"] for autor in autores]
+    assert "Juan Rulfo" in nombres and "Elena Garro" in nombres
+    ids = [autor["id"] for autor in autores]
+    assert ids == sorted(ids)
+
+
+def test_listar_editoriales_trae_las_sembradas_ordenadas_por_id(cliente):
+    respuesta = cliente.get("/editoriales")
+    assert respuesta.status_code == 200
+    editoriales = respuesta.json()
+    nombres = [editorial["nombre"] for editorial in editoriales]
+    assert "Fondo de Cultura Económica" in nombres and "Joaquín Mortiz" in nombres
+    ids = [editorial["id"] for editorial in editoriales]
+    assert ids == sorted(ids)

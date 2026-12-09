@@ -8,6 +8,18 @@ class LibroLeer(BaseModel):
     autor_id: int
     editorial_id: int
 
+class AutorLeer(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nombre: str
+
+class EditorialLeer(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    nombre: str
+
 class LibroCrear(BaseModel):
     nombre: str = Field(min_length=1, max_length=200)
     autor_id: int = Field(ge=1)

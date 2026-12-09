@@ -1,11 +1,8 @@
-import os
-
 from app.basedatos import Sesion
 from app.catalogo import Catalogo
+from app.config import configuracion
 from app.modelos import Autor, Bibliotecario, Editorial, Libro
 from app.seguridad import hashear
-
-CORREO_XIMENA = "ximena@inadaptados.mx"
 
 
 def sembrar_libros(sesion):
@@ -28,16 +25,16 @@ def sembrar_libros(sesion):
 
 
 def sembrar_bibliotecaria(sesion):
-    if sesion.query(Bibliotecario).filter_by(correo=CORREO_XIMENA).first() is not None:
-        print("Ximena ya existe: no se vuelve a sembrar.")
+    correo = configuracion.correo_bibliotecaria
+    if sesion.query(Bibliotecario).filter_by(correo=correo).first() is not None:
+        print("La bibliotecaria ya existe: no se vuelve a sembrar.")
         return
 
-    contrasena = os.environ["CONTRASENA_BIBLIOTECARIA"]
     ximena = Bibliotecario(
         nombre="Ximena Ruvalcaba",
         turno="matutino",
-        correo=CORREO_XIMENA,
-        contrasena_hash=hashear(contrasena),
+        correo=correo,
+        contrasena_hash=hashear(configuracion.contrasena_bibliotecaria),
     )
     sesion.add(ximena)
     sesion.commit()

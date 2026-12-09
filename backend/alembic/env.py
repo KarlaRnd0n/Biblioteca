@@ -5,14 +5,17 @@ from sqlalchemy import pool
 
 from alembic import context
 
-from app.basedatos import Base, URL_BASE_DE_DATOS
+from app.basedatos import Base
+from app.config import configuracion
 import app.modelos  # importarlo registra los modelos en Base.metadata
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
-# Las pruebas pasan su propia URL en config.attributes; si no, se usa la de basedatos.py
+# Quien llame a Alembic desde Python (las pruebas) puede pasar otra URL en
+# config.attributes; si no, se usa la base de desarrollo del .env.
 config.set_main_option(
-    "sqlalchemy.url", config.attributes.get("url_base_de_datos", URL_BASE_DE_DATOS)
+    "sqlalchemy.url",
+    config.attributes.get("url_base_de_datos", configuracion.url_base_de_datos),
 )
 
 # Interpret the config file for Python logging.

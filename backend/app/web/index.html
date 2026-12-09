@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biblioteca Inadaptados</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Raleway:wght@400;500;600;700;800&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/estilos.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+
+<header class="encabezado">
+<div class="encabezado-interior">
+<button type="button" class="marca" data-ir="#/">
+<svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true"><rect x="1" y="1" width="32" height="32" rx="8" fill="#a9c6d3"></rect><path d="M9 10.5c2.6-1 5.4-.8 8 1v13c-2.6-1.8-5.4-2-8-1v-13Z" fill="#fffaf1"></path><path d="M25 10.5c-2.6-1-5.4-.8-8 1v13c2.6-1.8 5.4-2 8-1v-13Z" fill="#fffaf1" fill-opacity=".75"></path><rect x="22" y="6" width="4" height="7" fill="#e2b85c"></rect></svg>
+<span class="marca-texto">
+<span class="marca-pre">Biblioteca</span>
+<span class="marca-nombre">Inadaptados</span>
+</span>
+</button>
+<nav class="navegacion" aria-label="Principal">
+<button type="button" class="nav-boton" id="nav-catalogo" data-ir="#/">Catálogo</button>
+<button type="button" class="nav-boton" id="nav-panel" data-ir="#/panel" hidden>Administrar libros</button>
+<button type="button" class="nav-salir" id="nav-salir" hidden>Cerrar sesión</button>
+<button type="button" class="nav-boton" id="nav-login" data-ir="#/login">Soy bibliotecaria</button>
+</nav>
+</div>
+</header>
+
+<main>
+
+<!-- ============ CATÁLOGO ============ -->
+<section id="vista-catalogo" aria-labelledby="t-catalogo" hidden>
+<div class="cabecera-vista">
+<div style="flex: 1 1 320px">
+<h1 id="t-catalogo" class="titulo">Catálogo</h1>
+<p class="bajada">Consulta los libros de la biblioteca. No necesitas cuenta.</p>
+</div>
+<div class="filtro">
+<label for="f-autor">Filtrar por autor</label>
+<select id="f-autor" class="entrada">
+<option value="">Todos los autores</option>
+</select>
+<span class="error-campo" id="e-autores" role="alert" hidden></span>
+</div>
+</div>
+
+<div id="cat-cargando" class="cargando" role="status" aria-live="polite" hidden>
+<span class="cargando-texto">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a9c6d3" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+Cargando libros…
+</span>
+<div class="esqueleto" aria-hidden="true"><div></div><div></div></div>
+<div class="esqueleto" aria-hidden="true"><div></div><div></div></div>
+<div class="esqueleto" aria-hidden="true"><div></div><div></div></div>
+<div class="esqueleto" aria-hidden="true"><div></div><div></div></div>
+<div class="esqueleto" aria-hidden="true"><div></div><div></div></div>
+</div>
+
+<div id="cat-error" class="alerta-error" role="alert" hidden></div>
+
+<div id="cat-vacio" class="vacio" hidden>
+<svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"></path><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"></path><path d="M9 8h7"></path></svg>
+<h2>Todavía no hay libros en el catálogo</h2>
+<p>Cuando la biblioteca dé de alta sus libros, aparecerán aquí.</p>
+<button type="button" class="boton boton-primario solo-sesion" data-ir="#/panel" hidden>Dar de alta el primer libro</button>
+</div>
+
+<div id="cat-filtro-vacio" class="vacio" hidden>
+<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path><path d="M8.5 11h5"></path></svg>
+<h2>No hay libros de <span id="cat-nombre-autor"></span></h2>
+<p>El autor está registrado, pero ningún libro del catálogo es suyo.</p>
+<button type="button" class="boton boton-contorno" id="quitar-filtro">Ver todos los autores</button>
+</div>
+
+<div id="cat-fin" class="vacio" hidden>
+<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14v16H5z"></path><path d="M9 9h6M9 13h3"></path></svg>
+<h2>Esta página ya no tiene libros</h2>
+<p>Llegaste al final del catálogo. Regresa a la página anterior para seguir consultando.</p>
+<button type="button" class="boton boton-contorno" id="primera-pagina">Volver a la página 1</button>
+</div>
+
+<ul id="cat-lista" class="lista-libros" hidden></ul>
+
+<nav id="cat-paginacion" class="paginacion" aria-label="Paginación del catálogo" hidden>
+<button type="button" class="boton-pagina" id="cat-anterior">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg>
+Anterior</button>
+<span class="paginacion-texto" id="cat-pagina-texto"></span>
+<button type="button" class="boton-pagina" id="cat-siguiente">Siguiente
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>
+</button>
+</nav>
+</section>
+
+<!-- ============ DETALLE ============ -->
+<section id="vista-detalle" hidden>
+<button type="button" class="boton-enlace volver" data-ir="#/">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg>
+Volver al catálogo</button>
+
+<div id="det-cargando" class="cargando" role="status" aria-live="polite" hidden>
+<span class="cargando-texto">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#a9c6d3" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+Cargando libro…
+</span>
+</div>
+
+<article id="det-ficha" class="ficha" aria-labelledby="t-libro" hidden>
+<span class="ficha-etiqueta">LIBRO · ID <span id="det-id"></span></span>
+<h1 id="t-libro"></h1>
+<div class="ficha-raya" aria-hidden="true"></div>
+<dl>
+<div>
+<dt>Autor</dt>
+<dd id="det-autor"></dd>
+</div>
+<div>
+<dt>Editorial</dt>
+<dd id="det-editorial"></dd>
+</div>
+</dl>
+<div class="ficha-acciones solo-sesion" hidden>
+<button type="button" class="boton boton-primario" id="det-editar">Editar</button>
+<button type="button" class="boton boton-peligro-contorno" id="det-baja">Dar de baja</button>
+</div>
+</article>
+
+<div id="det-404" class="ficha ficha-error" role="alert" hidden>
+<span class="ficha-etiqueta">ID buscado: <span id="det-404-id"></span></span>
+<h1>Este libro no existe</h1>
+<p>Puede que se haya dado de baja o que el enlace esté incompleto. Búscalo de nuevo en el catálogo.</p>
+<p class="mono" id="det-404-detalle"></p>
+<button type="button" class="boton boton-primario" data-ir="#/">Ir al catálogo</button>
+</div>
+
+<div id="det-error" class="alerta-error" role="alert" hidden></div>
+</section>
+
+<!-- ============ INICIAR SESIÓN ============ -->
+<section id="vista-login" class="login-vista" aria-labelledby="t-login" hidden>
+<div class="login-columna">
+
+<div id="login-vencida" class="alerta-aviso" role="alert" hidden>
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>
+<div>
+<strong>Tu sesión venció</strong>
+<span>Las sesiones duran 30 minutos. Vuelve a entrar para seguir administrando los libros; el último cambio no se guardó.</span>
+<span class="mono" id="login-vencida-detalle" style="display: block; margin-top: 4px; font-size: 13px"></span>
+</div>
+</div>
+
+<form id="form-login" class="formulario" novalidate>
+<div>
+<h1 id="t-login">Iniciar sesión</h1>
+<p class="bajada">Acceso para el personal de la biblioteca.</p>
+</div>
+
+<div id="login-error" class="alerta-error" role="alert" hidden></div>
+
+<div class="campo">
+<label for="l-correo">Correo</label>
+<input id="l-correo" class="entrada" type="email" autocomplete="username" placeholder="nombre@biblioteca.mx" aria-describedby="e-correo">
+<span id="e-correo" class="error-campo" hidden></span>
+</div>
+<div class="campo">
+<label for="l-pass">Contraseña</label>
+<input id="l-pass" class="entrada" type="password" autocomplete="current-password" aria-describedby="e-pass">
+<span id="e-pass" class="error-campo" hidden></span>
+</div>
+<button type="submit" class="boton boton-primario boton-entrar" id="login-entrar">Entrar</button>
+</form>
+<p class="login-pie">¿Solo quieres consultar? <button type="button" class="boton-enlace subrayado" data-ir="#/">Ve al catálogo</button></p>
+</div>
+</section>
+
+<!-- ============ PANEL ============ -->
+<section id="vista-panel" aria-labelledby="t-panel" hidden>
+<div class="cabecera-vista">
+<div>
+<h1 id="t-panel" class="titulo">Administrar libros</h1>
+<p class="bajada" style="font-size: 16px">Sesión iniciada como <span class="mono" id="panel-correo" style="font-size: 15px"></span></p>
+</div>
+<button type="button" class="boton boton-primario" id="panel-nuevo">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+Dar de alta un libro</button>
+</div>
+
+<div class="panel-cuerpo">
+<form id="form-libro" class="form-libro" novalidate aria-labelledby="t-form" hidden>
+<div class="form-cabeza">
+<div class="form-titulo">
+<h2 id="t-form">Dar de alta un libro</h2>
+<span class="mono tenue" id="form-id" style="font-size: 13px" hidden></span>
+</div>
+<button type="button" class="boton-cerrar" id="form-cerrar" aria-label="Cerrar formulario">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>
+</button>
+</div>
+
+<div id="form-error" class="alerta-error" role="alert" hidden></div>
+
+<div class="form-rejilla">
+<div class="campo">
+<div class="campo-cabeza">
+<label for="f-nombre">Nombre del libro</label>
+<span class="contador" aria-live="polite"><span id="f-cuenta">0</span>/200</span>
+</div>
+<input id="f-nombre" class="entrada" type="text" maxlength="200" aria-describedby="e-nombre">
+<span id="e-nombre" class="error-campo" hidden></span>
+</div>
+<div class="campo">
+<label for="f-aut">Autor</label>
+<select id="f-aut" class="entrada" aria-describedby="e-aut">
+<option value="">Elige un autor</option>
+</select>
+<span id="e-aut" class="error-campo" hidden></span>
+</div>
+<div class="campo">
+<label for="f-edi">Editorial</label>
+<select id="f-edi" class="entrada" aria-describedby="e-edi">
+<option value="">Elige una editorial</option>
+</select>
+<span id="e-edi" class="error-campo" hidden></span>
+</div>
+</div>
+<div class="form-botones">
+<button type="submit" class="boton boton-primario" id="form-guardar">Dar de alta</button>
+<button type="button" class="boton boton-secundario" id="form-cancelar">Cancelar</button>
+</div>
+</form>
+
+<div class="tabla-columna">
+<div class="tabla-caja">
+<table>
+<caption>Libros del catálogo, 10 por página</caption>
+<thead>
+<tr>
+<th scope="col">ID</th>
+<th scope="col">Nombre</th>
+<th scope="col">Autor</th>
+<th scope="col">Editorial</th>
+<th scope="col">Acciones</th>
+</tr>
+</thead>
+<tbody id="panel-filas"></tbody>
+</table>
+<p id="panel-vacio" class="tabla-vacia" hidden>No hay libros todavía. Usa el formulario para dar de alta el primero.</p>
+<div id="panel-error" class="alerta-error" role="alert" hidden></div>
+</div>
+<nav class="paginacion paginacion-panel" aria-label="Paginación de la tabla">
+<button type="button" class="boton-pagina" id="panel-anterior">Anterior</button>
+<span class="paginacion-texto" id="panel-pagina-texto">Página 1</span>
+<button type="button" class="boton-pagina" id="panel-siguiente">Siguiente</button>
+</nav>
+</div>
+</div>
+</section>
+</main>
+
+<!-- ============ CONFIRMAR BAJA ============ -->
+<div id="dlg-confirmar" class="velo" hidden>
+<div class="dialogo" role="alertdialog" aria-modal="true" aria-labelledby="t-confirm" aria-describedby="d-confirm">
+<h2 id="t-confirm">¿Dar de baja «<span id="confirm-nombre"></span>»?</h2>
+<p id="d-confirm">El libro dejará de aparecer en el catálogo. No se puede deshacer.</p>
+<div id="confirm-error" class="alerta-error" role="alert" hidden></div>
+<div class="dialogo-botones">
+<button type="button" class="boton boton-secundario" id="confirm-cancelar">Cancelar</button>
+<button type="button" class="boton boton-peligro" id="confirm-si">Sí, dar de baja</button>
+</div>
+</div>
+</div>
+
+<!-- ============ 409: TIENE PRÉSTAMOS ============ -->
+<div id="dlg-409" class="velo" hidden>
+<div class="dialogo" role="alertdialog" aria-modal="true" aria-labelledby="t-409" aria-describedby="d-409">
+<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5v-15Z"></path><path d="M12 7v4"></path><path d="M12 14h.01"></path></svg>
+<h2 id="t-409">«<span id="conflicto-nombre"></span>» no se puede dar de baja todavía</h2>
+<p id="d-409">Este libro tiene préstamos registrados. Cuando se devuelvan los ejemplares y se cierren esos préstamos, podrás darlo de baja. No se borró nada.</p>
+<p class="mono" id="conflicto-detalle" style="font-size: 14px"></p>
+<div class="dialogo-botones">
+<button type="button" class="boton boton-primario" id="conflicto-ok">Entendido</button>
+</div>
+</div>
+</div>
+
+<!-- ============ AVISO ============ -->
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b3226" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>
+<span id="toast-texto"></span>
+</div>
+
+</body>
+</html>
